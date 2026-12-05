@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0e1013">
+<title>Scontrino</title>
+<style>
+/* VOICE: strumento di scena, discreto e veloce, usato al buio da un complice
+   IDEA: la cassa di un supermercato: tastiera scura, rotolo bianco che esce
+   PICTURE: anteprima dello scontrino, identica a quello che stampa la MTP-II
+   COLOUR/TYPE: quasi nero, un solo accento verde "LED pronto"; mono per lo scontrino
+   LAYOUT: una colonna: stato, prodotti, data, STAMPA grande, anteprima sotto */
+:root{color-scheme:dark;--bg:#0e1013;--card:#171a1f;--line:#262b33;--ink:#e6e8eb;--dim:#8a929e;--ok:#3ddc84;--bad:#ff6b6b}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+main{max-width:560px;margin:0 auto;padding:12px 14px 60px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+button,input,select{font:inherit;color:inherit}
+button{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:0 14px;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--ok);outline-offset:1px}
+input,select{min-height:44px;width:100%;background:#0b0d10;border:1px solid var(--line);border-radius:8px;padding:0 10px;font-size:16px}
+label{font-size:13px;color:var(--dim);display:block;margin:0 0 4px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:12px}
+h2{font-size:15px;margin:0 0 10px;font-weight:600}
+</style>
+</head>
+<body>
+<main>
+
+<style>
+.top{display:flex;gap:10px;align-items:center}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--bad);flex:none;box-shadow:0 0 8px currentColor;color:var(--bad)}
+.dot.on{background:var(--ok);color:var(--ok)}
+#stato{flex:1;font-size:14px;color:var(--dim)}
+.tabs{display:flex;gap:6px;margin-top:12px}
+.tabs button{flex:1}
+.tabs button[aria-selected=true]{border-color:var(--ok);color:var(--ok)}
+</style>
+<div class="top">
+  <span class="dot" id="dot"></span>
+  <span id="stato">Stampante non collegata</span>
+  <button id="btnConn">Collega</button>
+</div>
+<div class="tabs" role="tablist">
+  <button role="tab" aria-selected="true" data-tab="scontrino">Scontrino</button>
+  <button role="tab" aria-selected="false" data-tab="negozio">Negozio</button>
+</div>
+
+<section id="tab-scontrino">
+<style>
+.row{display:grid;grid-template-columns:minmax(0,1fr) 92px 66px 36px;gap:6px;margin-bottom:6px}
+.row button{padding:0;min-width:36px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.chips button{min-height:36px;font-size:14px;padding:0 10px}
+#btnPrint{width:100%;min-height:64px;margin-top:12px;font-size:20px;font-weight:700;background:var(--ok);color:#06210f;border:0}
+#btnPrint:disabled{opacity:.45}
+.tot{display:flex;justify-content:space-between;margin-top:8px;font-weight:600}
+</style>
+<div class="card">
+  <h2>Prodotti</h2>
+  <div class="row" style="margin-bottom:2px"><label>Prodotto</label><label>Prezzo €</label><label>IVA</label><span></span></div>
+  <div id="items"></div>
+  <div class="chips"><button id="addItem">+ Prodotto</button><button id="clearItems">Svuota</button></div>
+  <div class="tot"><span>Totale</span><span id="totView">0,00 €</span></div>
+</div>
+<div class="card">
+  <h2>Data e ora sullo scontrino</h2>
+  <div class="two">
+    <div><label for="fDate">Data</label><input type="date" id="fDate"></div>
+    <div><label for="fTime">Ora</label><input type="time" id="fTime"></div>
+  </div>
+  <div class="chips">
+    <button data-shift="0">Adesso</button><button data-shift="-1">Ieri</button>
+    <button data-shift="-7">−1 settimana</button><button data-shift="-30">−1 mese</button>
+  </div>
+</div>
+<div class="card">
+  <h2>Pagamento</h2>
+  <div class="two">
+    <div><label for="fPay">Metodo</label>
+      <select id="fPay"><option value="cash">Contanti</option><option value="card">Carta / bancomat</option></select></div>
+    <div><label for="fGiven">Contanti dati €</label><input id="fGiven" inputmode="decimal" placeholder="auto"></div>
+  </div>
+</div>
+<button id="btnPrint">STAMPA</button>
+</section>
+
+<section id="tab-negozio" hidden>
+<style>.grid{display:grid;gap:10px}.small{font-size:13px;color:var(--dim);margin:8px 0 0}</style>
+<div class="card grid">
+  <h2>Intestazione (inventata)</h2>
+  <div><label for="sName">Nome supermercato</label><input id="sName"></div>
+  <div><label for="sSub">Sottotitolo / ragione sociale</label><input id="sSub"></div>
+  <div><label for="sAddr">Indirizzo</label><input id="sAddr"></div>
+  <div><label for="sCity">CAP e città</label><input id="sCity"></div>
+  <div class="two"><div><label for="sVat">P.IVA</label><input id="sVat" inputmode="numeric"></div>
+  <div><label for="sTel">Telefono</label><input id="sTel"></div></div>
+  <div class="two"><div><label for="sCassa">Cassa</label><input id="sCassa" inputmode="numeric"></div>
+  <div><label for="sOp">Operatore</label><input id="sOp" inputmode="numeric"></div></div>
+  <div><label for="sIva">IVA predefinita</label><select id="sIva"><option>4</option><option selected>10</option><option>22</option></select></div>
+  <div><label for="sThanks">Riga di saluto</label><input id="sThanks"></div>
+  <div><label for="sFoot">Riga finale (la tua firma nascosta)</label><input id="sFoot"></div>
+  <div class="two"><div><label for="sBar">Codice a barre</label><select id="sBar"><option value="1">Sì</option><option value="0">No</option></select></div>
+  <div><label for="sChunk">Blocco BLE (byte)</label><input id="sChunk" inputmode="numeric"></div></div>
+  <p class="small">Dati di fantasia: lo scontrino è un oggetto di scena. Se la stampa esce con caratteri strani o tagliata, abbassa “Blocco BLE” a 20.</p>
+  <button id="btnTest">Stampa di prova</button>
+</div>
+</section>
+
+<style>
+.paper{margin:18px auto 0;width:min(100%,330px);background:#fbfbf8;color:#1b1b1b;padding:18px 12px 22px;
+  font:12.2px/1.32 ui-monospace,"Courier New",monospace;white-space:pre;overflow:hidden;
+  -webkit-mask:conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) 50%/12px 100%;
+  mask:conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) 50%/12px 100%;padding-bottom:28px}
+.paper b{font-weight:800}.paper .big{font-size:1.9em;line-height:1.15;font-weight:800}.paper .tall{display:inline-block;transform:scaleY(1.8);margin:4px 0;font-weight:800}
+.paper .bars{height:44px;margin:6px auto 2px;width:80%;background:repeating-linear-gradient(90deg,#111 0 2px,#fff 2px 3px,#111 3px 4px,#fff 4px 7px,#111 7px 10px,#fff 10px 11px)}
+.cap{text-align:center;font-size:13px;color:var(--dim);margin-top:8px}
+</style>
+<div class="paper" id="paper"></div>
+<p class="cap">Anteprima di quello che esce dalla stampante</p>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const COLS=32;
+const SVC='e7810a71-73ae-499d-8c15-faa9aef0c3f2', CHR='bef8d6c9-9c21-4c9e-b632-bd58c1009f9f';
+const OTHER_SVCS=['000018f0-0000-1000-8000-00805f9b34fb','49535343-fe7d-4af5-8fa9-9fafd205e455','0000ff00-0000-1000-8000-00805f9b34fb'];
+
+const DEF={sName:'MARKET AURORA',sSub:'AURORA DISTRIBUZIONE S.R.L.',sAddr:'VIA DEI TIGLI 14',sCity:'27100 PAVIA (PV)',
+  sVat:'02468135790',sTel:'0382 000000',sCassa:'03',sOp:'07',sIva:'10',sThanks:'GRAZIE E ARRIVEDERCI',sFoot:'',sBar:'1',sChunk:'100'};
+const store={get(k,d){try{const v=localStorage.getItem('scn_'+k);return v==null?d:JSON.parse(v)}catch{return d}},
+  set(k,v){try{localStorage.setItem('scn_'+k,JSON.stringify(v))}catch{}}};
+const S=Object.assign({},DEF,store.get('shop',{}));
+for(const k in DEF){$(k).value=S[k];$(k).addEventListener('input',()=>{S[k]=$(k).value;store.set('shop',S);render()})}
+
+/* ---- prodotti ---- */
+let items=store.get('items',null)||[{n:'',p:'',v:''},{n:'',p:'',v:''},{n:'',p:'',v:''}];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function drawItems(){
+  $('items').innerHTML=items.map((it,i)=>`<div class="row">
+    <input data-i="${i}" data-k="n" value="${esc(it.n)}" placeholder="Prodotto ${i+1}" enterkeyhint="next" autocapitalize="characters" aria-label="Prodotto ${i+1}">
+    <input data-i="${i}" data-k="p" value="${esc(it.p)}" placeholder="0,00" inputmode="decimal" enterkeyhint="next" aria-label="Prezzo ${i+1}">
+    <select data-i="${i}" data-k="v" aria-label="IVA ${i+1}">${['','4','10','22'].map(o=>`<option value="${o}"${o===it.v?' selected':''}>${o?o+'%':'std'}</option>`).join('')}</select>
+    <button data-del="${i}" aria-label="Rimuovi">✕</button></div>`).join('');
+}
+$('items').addEventListener('input',e=>{const t=e.target;if(t.dataset.k){items[+t.dataset.i][t.dataset.k]=t.value;store.set('items',items);render()}});
+$('items').addEventListener('change',e=>{const t=e.target;if(t.dataset.k){items[+t.dataset.i][t.dataset.k]=t.value;store.set('items',items);render()}});
+$('items').addEventListener('click',e=>{const d=e.target.dataset.del;if(d!=null){items.splice(+d,1);if(!items.length)items.push({n:'',p:'',v:''});save()}});
+$('items').addEventListener('keydown',e=>{if(e.key==='Enter'){const all=[...$('items').querySelectorAll('input')];const i=all.indexOf(e.target);if(all[i+1])all[i+1].focus();else e.target.blur();e.preventDefault()}});
+$('addItem').onclick=()=>{items.push({n:'',p:'',v:''});save();const all=$('items').querySelectorAll('input');all[all.length-2].focus()};
+$('clearItems').onclick=()=>{items=[{n:'',p:'',v:''},{n:'',p:'',v:''},{n:'',p:'',v:''}];$('fGiven').value='';save()};
+function save(){store.set('items',items);drawItems();render()}
+
+/* ---- data ---- */
+const pad=n=>String(n).padStart(2,'0');
+function setDate(shift){const d=new Date();d.setDate(d.getDate()+shift);
+  $('fDate').value=`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;$('fTime').value=`${pad(d.getHours())}:${pad(d.getMinutes())}`;render()}
+document.querySelectorAll('[data-shift]').forEach(b=>b.onclick=()=>setDate(+b.dataset.shift));
+['fDate','fTime','fPay','fGiven'].forEach(id=>$(id).addEventListener('input',render));
+
+/* ---- calcoli ---- */
+const num=s=>{s=String(s||'').trim().replace(/€/g,'').replace(/\s/g,'');if(!s)return NaN;
+  if(s.includes(',')){s=s.replace(/\./g,'').replace(',','.')}return Math.round(parseFloat(s)*100)};
+const eur=c=>{const neg=c<0;c=Math.abs(c);return (neg?'-':'')+Math.floor(c/100).toLocaleString('it-IT')+','+pad(c%100)};
+const clean=s=>String(s).normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/€/g,'EUR').replace(/[^\x20-\x7e]/g,'').toUpperCase();
+const lr=(l,r,w=COLS)=>{l=clean(l);r=clean(r);const gap=r.startsWith(" ")?0:1;if(l.length+r.length+gap>w)l=l.slice(0,w-r.length-gap);return l+' '.repeat(w-l.length-r.length)+r};
+const center=(s,w=COLS)=>{s=clean(s).slice(0,w);const p=Math.floor((w-s.length)/2);return ' '.repeat(p)+s};
+const docNo=()=>{let d=store.get('doc',null);if(!d){d={a:Math.floor(Math.random()*900)+100,b:Math.floor(Math.random()*400)+20};store.set('doc',d)}return d};
+
+/* Costruisce lo scontrino come lista di righe con stile: usata sia per l'anteprima che per la stampa */
+function build(){
+  const L=[];const add=(t,o={})=>L.push(Object.assign({t},o));
+  const lines=items.map(it=>({n:it.n.trim(),c:num(it.p),v:+(it.v||S.sIva)})).filter(x=>x.n&&!isNaN(x.c));
+  const tot=lines.reduce((a,x)=>a+x.c,0);
+  const iva=Math.round(lines.reduce((a,x)=>a+x.c-x.c/(1+x.v/100),0));
+  add(S.sName,{big:1,center:1});
+  if(S.sSub)add(center(S.sSub));
+  if(S.sAddr)add(center(S.sAddr));if(S.sCity)add(center(S.sCity));
+  if(S.sVat)add(center('P.IVA '+S.sVat));if(S.sTel)add(center('TEL. '+S.sTel));
+  add('');add(center('DOCUMENTO COMMERCIALE'),{bold:1});add(center('di vendita o prestazione'));add('');
+  add(lr('DESCRIZIONE',' IVA'+'PREZZO'.padStart(9)));
+  for(const x of lines){const r=(x.v+'%').padStart(4)+eur(x.c).padStart(9);add(lr(x.n.slice(0,COLS-13),r))}
+  add('-'.repeat(COLS));
+  add(lr('TOTALE COMPLESSIVO',eur(tot)),{bold:1,tall:1});
+  add(lr('di cui IVA',eur(iva)));
+  if($('fPay').value==='card'){add(lr('Pagamento elettronico',eur(tot)));add(lr('Importo pagato',eur(tot)))}
+  else{let g=num($('fGiven').value);if(isNaN(g)||g<tot){g=[500,1000,2000,5000,10000].find(v=>v>=tot)||Math.ceil(tot/1000)*1000}
+    add(lr('Pagamento contante',eur(g)));add(lr('Resto',eur(g-tot)));add(lr('Importo pagato',eur(tot)))}
+  add('-'.repeat(COLS));
+  const [y,m,d]=($('fDate').value||'').split('-');const dt=y?`${d}-${m}-${y} ${$('fTime').value||'00:00'}`:'';
+  const dn=docNo();
+  add(lr(dt.slice(0,10),dt.slice(11)));
+  add(lr('DOCUMENTO N.',String(dn.a).padStart(4,'0')+'-'+String(dn.b).padStart(4,'0')));
+  add(lr('CASSA '+S.sCassa,'OPERATORE '+S.sOp));
+  add(lr('ARTICOLI: '+lines.length,''));
+  add('');if(S.sThanks)add(center(S.sThanks),{bold:1});
+  const code=(y||'0000').slice(2)+(m||'00')+(d||'00')+String(dn.b).padStart(4,'0');
+  if(S.sBar==='1')add(code,{bar:1});
+  if(S.sFoot){add('');add(center(S.sFoot))}
+  return {L,tot,count:lines.length};
+}
+
+function render(){
+  const {L,tot}=build();
+  $('totView').textContent=eur(tot)+' €';
+  $('paper').innerHTML=L.map(l=>{
+    if(l.bar)return `<div class="bars"></div>${esc(center(l.t))}`;
+    let t=esc(l.big?clean(l.t):l.t);
+    if(l.big)return `<div class="big" style="text-align:center;white-space:normal">${t}</div>`;
+    if(l.tall)return `<span class="tall">${t}</span>`;
+    return l.bold?`<b>${t}</b>`:t;
+  }).join('\n');
+}
+
+/* ---- ESC/POS ---- */
+function escpos(){
+  const {L}=build();const out=[];const b=(...a)=>out.push(...a);const txt=s=>{for(const ch of clean(s))b(ch.charCodeAt(0))};
+  b(0x1b,0x40);            // init
+  b(0x1b,0x74,0x00);       // code page base
+  for(const l of L){
+    if(l.bar){b(0x1b,0x61,1,0x1d,0x68,60,0x1d,0x77,2,0x1d,0x48,2);const d=clean(l.t);b(0x1d,0x6b,73,d.length+2,0x7b,0x42);txt(d);b(0x0a,0x1b,0x61,0);continue}
+    if(l.big){b(0x1b,0x61,1,0x1d,0x21,0x11,0x1b,0x45,1);const s=clean(l.t);
+      for(let i=0;i<s.length;i+=16){txt(s.slice(i,i+16));b(0x0a)}b(0x1d,0x21,0,0x1b,0x45,0,0x1b,0x61,0);continue}
+    if(l.bold)b(0x1b,0x45,1);if(l.tall)b(0x1d,0x21,0x01);
+    txt(l.t);b(0x0a);
+    if(l.tall)b(0x1d,0x21,0);if(l.bold)b(0x1b,0x45,0);
+  }
+  b(0x1b,0x64,4);          // avanza carta
+  return new Uint8Array(out);
+}
+
+/* ---- Bluetooth (Web Bluetooth, BLE) ---- */
+let dev=null,chr=null;
+function status(t,on){$('stato').textContent=t;$('dot').classList.toggle('on',!!on)}
+async function attach(){
+  const srv=await dev.gatt.connect();
+  let found=null;
+  for(const s of await srv.getPrimaryServices()){
+    for(const c of await s.getCharacteristics()){
+      if(c.uuid===CHR){found=c;break}
+      if(!found&&(c.properties.write||c.properties.writeWithoutResponse))found=c;
+    }
+    if(found&&found.uuid===CHR)break;
+  }
+  if(!found)throw new Error('Nessun canale di scrittura trovato');
+  chr=found;status('Collegata: '+(dev.name||'MTP-II'),true);
+}
+$('btnConn').onclick=async()=>{
+  if(!navigator.bluetooth){status('Bluetooth web non disponibile: apri la pagina in Chrome su Android, da un indirizzo https');return}
+  try{
+    if(!dev){dev=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:[SVC,...OTHER_SVCS]});
+      dev.addEventListener('gattserverdisconnected',()=>{chr=null;status('Disconnessa: tocca Collega',false)})}
+    status('Collegamento…');await attach();
+  }catch(e){dev=dev&&dev.gatt?dev:null;status('Errore: '+e.message,false)}
+};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function send(data){
+  if(!chr||!dev?.gatt.connected){if(dev){status('Ricollegamento…');await attach()}else throw new Error('Prima collega la stampante')}
+  const n=Math.max(20,Math.min(500,parseInt(S.sChunk)||100));
+  for(let i=0;i<data.length;i+=n){const part=data.slice(i,i+n);
+    if(chr.properties.writeWithoutResponse&&chr.writeValueWithoutResponse){await chr.writeValueWithoutResponse(part);await sleep(25)}
+    else await chr.writeValue(part);
+  }
+}
+$('btnPrint').onclick=async()=>{
+  if(!build().count){status('Inserisci almeno un prodotto con prezzo',!!chr);return}
+  $('btnPrint').disabled=true;
+  try{await send(escpos());status('Stampato ✓',true);try{navigator.vibrate&&navigator.vibrate(60)}catch{}
+    const d=docNo();d.b++;store.set('doc',d);render()}
+  catch(e){status('Errore stampa: '+e.message,!!chr);try{navigator.vibrate&&navigator.vibrate([80,60,80])}catch{}}
+  $('btnPrint').disabled=false;
+};
+$('btnTest').onclick=async()=>{
+  const t=[0x1b,0x40,0x1b,0x61,1];for(const ch of 'PROVA STAMPA OK\n12345678901234567890123456789012\n')t.push(ch.charCodeAt(0));t.push(0x1b,0x64,3);
+  try{await send(new Uint8Array(t));status('Prova inviata',true)}catch(e){status('Errore: '+e.message,!!chr)}
+};
+
+/* ---- tab ---- */
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('[data-tab]').forEach(x=>x.setAttribute('aria-selected',x===b));
+  $('tab-scontrino').hidden=b.dataset.tab!=='scontrino';$('tab-negozio').hidden=b.dataset.tab!=='negozio';
+});
+
+drawItems();setDate(-1);
+}
+</script>
+</body>
+</html>
