@@ -75,8 +75,10 @@ h2{font-size:15px;margin:0 0 10px;font-weight:600}
     <p class="small">Tutti i dati sono di fantasia: il foglio è un oggetto di scena.</p></div>
   <div class="card"><h2>Stampante</h2><div class="fgrid">
     <div><label for="cChunk">Blocco BLE (byte)</label><input id="cChunk" inputmode="numeric"></div>
-    <div><label for="cBar">Codici a barre</label><select id="cBar"><option value="1">Sì</option><option value="0">No</option></select></div></div>
-    <p class="small">Se la stampa esce con caratteri strani o si interrompe, abbassa “Blocco BLE” a 20.</p>
+    <div><label for="cBar">Codici a barre</label><select id="cBar"><option value="1">Sì</option><option value="0">No</option></select></div>
+    <div><label for="cMode">Invio dati</label><select id="cMode"><option value="safe">Sicuro (con conferma)</option><option value="fast">Veloce</option></select></div>
+    <div><label for="cPause">Pausa tra blocchi (ms)</label><input id="cPause" inputmode="numeric"></div></div>
+    <p class="small">Se mancano pezzi di testo: lascia “Sicuro”, blocco 20 e aumenta la pausa (30, 50…). Se va tutto bene puoi provare a velocizzare.</p>
     <div class="chips"><button id="btnTest">Stampa di prova</button><button id="btnReset">Ripristina intestazione</button></div></div>
 </section>
 
@@ -242,7 +244,7 @@ queue:{name:'Numerino',
 
 /* ---------- stato ---------- */
 let cur=store.get('cur','market');if(!TPL[cur])cur='market';
-const C=Object.assign({chunk:'100',bar:'1'},store.get('common',{}));
+const C=Object.assign({chunk:'20',bar:'1',mode:'safe',pause:'15'},store.get('common2',{}));
 const forms={},hdrs={};
 const blankItems=()=>[{n:'',q:'',p:'',v:''},{n:'',q:'',p:'',v:''},{n:'',q:'',p:'',v:''}];
 function dateParts(shift){const d=new Date();d.setDate(d.getDate()+shift);return [`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`,`${pad(d.getHours())}:${pad(d.getMinutes())}`]}
@@ -306,7 +308,7 @@ $('form').addEventListener('keydown',e=>{if(e.key!=='Enter'||e.target.tagName!==
 $('hdr').addEventListener('input',e=>{const k=e.target.dataset.h;if(k){hdrs[cur][k]=e.target.value;store.set('hdr_'+cur,hdrs[cur]);render()}});
 $('hdr').addEventListener('change',e=>{const k=e.target.dataset.h;if(k){hdrs[cur][k]=e.target.value;store.set('hdr_'+cur,hdrs[cur]);render()}});
 $('btnReset').onclick=()=>{const H={};for(const f of TPL[cur].hdr)H[f.k]=f.def;hdrs[cur]=H;store.set('hdr_'+cur,H);drawHdr();render()};
-for(const [id,k] of [['cChunk','chunk'],['cBar','bar']]){$(id).value=C[k];$(id).addEventListener('input',()=>{C[k]=$(id).value;store.set('common',C);render()})}
+for(const [id,k] of [['cChunk','chunk'],['cBar','bar'],['cMode','mode'],['cPause','pause']]){$(id).value=C[k];const h=()=>{C[k]=$(id).value;store.set('common2',C);render()};$(id).addEventListener('input',h);$(id).addEventListener('change',h)}
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('[data-tab]').forEach(x=>x.setAttribute('aria-selected',x===b));
   $('tab-dati').hidden=b.dataset.tab!=='dati';$('tab-intest').hidden=b.dataset.tab!=='intest'});
@@ -319,17 +321,30 @@ function render(){const {L,tot}=build();if($('totView'))$('totView').textContent
     if(l.big||l.huge)return `<div class="${l.huge?'huge':'big'}">${esc(clean(l.t))}</div>`;
     const t=esc(l.t)||'&nbsp;';if(l.tall)return `<div><span class="tall">${t}</span></div>`;return `<div>${l.bold?`<b>${t}</b>`:t}</div>`}).join('')}
 
+/* ---------- testo enorme come immagine (la stampante arriva solo a 2x) ---------- */
+function raster(b,text){
+  const W=384,H=150,cv=document.createElement('canvas');cv.width=W;cv.height=H;const g=cv.getContext('2d');
+  g.fillStyle='#fff';g.fillRect(0,0,W,H);g.fillStyle='#000';g.textAlign='center';g.textBaseline='middle';
+  let fs=140;do{g.font=`900 ${fs}px Arial, Helvetica, sans-serif`;fs-=4}while(g.measureText(text).width>W-16&&fs>30);
+  g.fillText(text,W/2,H/2+4);const px=g.getImageData(0,0,W,H).data;const bw=W/8;
+  const dark=y=>{for(let x=0;x<W;x++)if(px[(y*W+x)*4]<128)return true;return false};
+  let y0=0,y1=H-1;while(y0<H-1&&!dark(y0))y0++;while(y1>y0&&!dark(y1))y1--;y0=Math.max(0,y0-4);y1=Math.min(H-1,y1+4);const h=y1-y0+1;
+  b(0x1b,0x61,0,0x1d,0x76,0x30,0,bw&255,bw>>8,h&255,h>>8);
+  for(let y=y0;y<=y1;y++)for(let x=0;x<bw;x++){let v=0;for(let k=0;k<8;k++){const i=(y*W+x*8+k)*4;if(px[i]<128)v|=0x80>>k}b(v)}
+  b(0x0a);
+}
 /* ---------- ESC/POS ---------- */
 function escpos(){
   const {L}=build();const o=[];const b=(...a)=>o.push(...a);const txt=s=>{for(const ch of clean(s))b(ch.charCodeAt(0))};
   b(0x1b,0x40,0x1b,0x74,0x00);
   for(const l of L){
     if(l.bar){const d=clean(l.t);b(0x1b,0x61,1,0x1d,0x68,60,0x1d,0x77,2,0x1d,0x48,2,0x1d,0x6b,73,d.length+2,0x7b,0x42);txt(d);b(0x0a,0x1b,0x61,0);continue}
-    if(l.big||l.huge){const w=l.huge?8:16;b(0x1b,0x61,1,0x1d,0x21,l.huge?0x33:0x11,0x1b,0x45,1);
+    if(l.huge){raster(b,clean(l.t));continue}
+    if(l.big){const w=16;b(0x1b,0x61,1,0x1d,0x21,0x11,0x1b,0x45,1);
       const words=clean(l.t).split(' ');let line='';const out=[];
       for(const wd of words){if((line?line+' ':'').length+wd.length>w&&line){out.push(line);line=''}line=(line?line+' ':'')+wd;while(line.length>w){out.push(line.slice(0,w));line=line.slice(w)}}
       if(line)out.push(line);for(const s of out){txt(s);b(0x0a)}b(0x1d,0x21,0,0x1b,0x45,0,0x1b,0x61,0);continue}
-    if(l.bold)b(0x1b,0x45,1);if(l.tall)b(0x1d,0x21,0x01);txt(l.t);b(0x0a);if(l.tall)b(0x1d,0x21,0);if(l.bold)b(0x1b,0x45,0);
+    b(0x1b,0x61,0,0x1d,0x21,l.tall?0x01:0,0x1b,0x45,l.bold?1:0);txt(l.t);b(0x0a);
   }
   b(0x1b,0x64,4);return new Uint8Array(o);
 }
@@ -350,9 +365,14 @@ $('btnConn').onclick=async()=>{
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function send(data){
   if(!chr||!dev?.gatt.connected){if(dev){status('Ricollegamento…');await attach()}else throw new Error('Prima collega la stampante')}
-  const n=Math.max(20,Math.min(500,parseInt(C.chunk)||100));
+  const n=Math.max(10,Math.min(500,parseInt(C.chunk)||20)),ps=Math.max(0,parseInt(C.pause)||0);
+  const safe=C.mode!=='fast'&&chr.properties.write;
   for(let i=0;i<data.length;i+=n){const part=data.slice(i,i+n);
-    if(chr.properties.writeWithoutResponse&&chr.writeValueWithoutResponse){await chr.writeValueWithoutResponse(part);await sleep(25)}else await chr.writeValue(part)}}
+    if(safe)await (chr.writeValueWithResponse?chr.writeValueWithResponse(part):chr.writeValue(part));
+    else if(chr.properties.writeWithoutResponse&&chr.writeValueWithoutResponse)await chr.writeValueWithoutResponse(part);
+    else await chr.writeValue(part);
+    if(ps)await sleep(ps);
+    if(data.length>400)status('Stampa… '+Math.min(100,Math.round((i+n)/data.length*100))+'%',true)}}
 const buzz=p=>{try{navigator.vibrate&&navigator.vibrate(p)}catch{}};
 $('btnPrint').onclick=async()=>{
   if(!build().ok){status('Mancano i dati principali',!!chr);buzz([80,60,80]);return}
