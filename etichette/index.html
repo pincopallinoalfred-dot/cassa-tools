@@ -172,13 +172,15 @@ details.box[open]>summary{margin-bottom:12px}
   <div class="g">
     <div><label for="p_mode">Invio</label><select id="p_mode" data-p="mode"><option value="safe">Sicuro (consigliato)</option><option value="fast">Veloce</option></select></div>
     <div><label for="p_raster">Metodo di stampa</label><select id="p_raster" data-p="raster"><option value="band">A strisce (consigliato)</option><option value="cont">Immagine continua</option></select></div>
+    <div><label for="p_ls">Passo delle strisce</label><select id="p_ls" data-p="ls"><option value="24">24 (normale)</option><option value="23">23</option><option value="22">22</option><option value="21">21</option><option value="20">20</option></select></div>
+    <button id="btnCal" type="button">Stampa prova righe</button>
     <div><label for="p_chunk">Blocco BLE (byte)</label><input id="p_chunk" type="number" inputmode="numeric" data-p="chunk"></div>
     <div><label for="p_pause">Pausa tra blocchi (ms)</label><input id="p_pause" type="number" inputmode="numeric" data-p="pause"></div>
     <div><label for="p_feed">Avanzamento finale (mm)</label><input id="p_feed" type="number" inputmode="numeric" data-p="feed"></div>
     <div class="full"><label for="p_thr">Soglia del nero <output data-po="thr"></output></label><input id="p_thr" type="range" min="60" max="220" step="5" data-p="thr"></div>
     <button id="btnTest" type="button">Stampa di prova</button>
   </div>
-  <p class="note">Righe bianche nelle scritte: usa "A strisce". Stampa rovinata o pezzi mancanti: invio Sicuro, blocco 20, pausa 20–30 ms. Se va tutto bene puoi provare blocco 100 e pausa 0 per stampare più in fretta.</p>
+  <p class="note">Righe bianche nelle scritte: tocca <b>Stampa prova righe</b>, guarda quale riquadro nero esce senza righe e scegli quel numero in Passo delle strisce. Stampa rovinata o pezzi mancanti: invio Sicuro, blocco 20, pausa 20–30 ms. Se va tutto bene puoi provare blocco 100 e pausa 0 per stampare più in fretta.</p>
 </details>
 </div>
 </div>
@@ -213,7 +215,7 @@ const DEF={mode:'todo',text:'Cavi e caricatori\nScatola 3',firstBig:true,perLine
   border:'solid',bw:3,radius:2,binset:0.5,img:null,imgPos:'top',imgSize:20,imgBright:0};
 const S=Object.assign({},DEF,store.get('state',{}));
 const old=(()=>{try{return JSON.parse(localStorage.getItem('cas_common2')||'{}')}catch{return{}}})();
-const P=Object.assign({mode:old.mode||'safe',chunk:old.chunk||'20',pause:old.pause||'15',feed:'12',thr:'140',raster:'band'},store.get('printer',{}));
+const P=Object.assign({mode:old.mode||'safe',chunk:old.chunk||'20',pause:old.pause||'15',feed:'12',thr:'140',raster:'band',ls:'24'},store.get('printer',{}));
 let presets=store.get('presets',{});
 let edited=!!store.get('state',null);
 
@@ -432,7 +434,14 @@ async function send(data,prog){
     else await chr.writeValue(part);
     if(ps)await sleep(ps);
     if(prog)prog(Math.min(n,data.length-i));else if(data.length>400)status('Stampa… '+Math.min(100,Math.round((i+n)/data.length*100))+'%',true)}}
+/* se una stampa è stata interrotta a metà, la stampante può essere rimasta in attesa di dati:
+   la "chiudiamo" con byte vuoti prima di ripartire, così non stampa caratteri strani */
+const FLUSH=()=>new Uint8Array(1200);
 async function sendJob(segs){
+  if(store.get('dirty',false)){status('Pulizia stampante…',true);await send(FLUSH());await send(new Uint8Array([0x0a,0x1b,0x40]))}
+  store.set('dirty',true);
+  try{return await sendJob2(segs)}finally{store.set('dirty',false)}}
+async function sendJob2(segs){
   const tot=segs.reduce((a,x)=>a+x.length,0);let done=0;
   const prog=k=>{done+=k;status('Stampa… '+Math.min(100,Math.round(done/tot*100))+'%',true)};
   for(let i=0;i<segs.length;i++){
@@ -447,7 +456,7 @@ function escpos(){
   if(P.raster!=='cont'){
     /* a strisce da 24 punti (ESC * 33): la stampante riceve tutta la striscia e la stampa in un colpo solo,
        così non si ferma a metà lettera e non lascia righe bianche */
-    out.push(0x1b,0x33,24);
+    const ls=Math.max(16,Math.min(24,parseInt(P.ls)||24));out.push(0x1b,0x33,ls);
     for(let y0=0;y0<h;y0+=24){cut();out.push(0x1b,0x2a,33,384&255,384>>8);
       for(let x=0;x<384;x++)for(let k=0;k<3;k++){let v=0;for(let b=0;b<8;b++)if(blk(x,y0+k*8+b))v|=0x80>>b;out.push(v)}
       out.push(0x0a)}
@@ -459,6 +468,16 @@ function escpos(){
   return segs.filter(x=>x.length)}
 function tail(){const out=[0x1b,0x32];let f=Math.round((parseFloat(P.feed)||0)*MM);while(f>0){const s=Math.min(255,f);out.push(0x1b,0x4a,s);f-=s}return out}
 
+$('btnCal').onclick=async()=>{
+  if(printing)return;const segs=[];const txt=t=>{const a=[];for(const ch of t)a.push(ch.charCodeAt(0));return a};
+  segs.push(new Uint8Array([0x1b,0x40,0x1b,0x61,1,...txt('PROVA RIGHE\nScegli il riquadro senza righe\n\n')]));
+  for(const v of [24,23,22,21,20]){segs.push(new Uint8Array([0x1b,0x32,...txt(v+'\n'),0x1b,0x33,v]));
+    for(let k=0;k<4;k++){const a=[0x1b,0x2a,33,384&255,384>>8];for(let x=0;x<384;x++){const on=x>=72&&x<312?0xff:0;a.push(on,on,on)}a.push(0x0a);segs.push(new Uint8Array(a))}
+    segs.push(new Uint8Array([0x1b,0x32,0x0a]))}
+  segs.push(new Uint8Array(tail()));
+  abort=false;printUI(true);
+  try{if(await sendJob(segs))status('Prova righe stampata',true);else status('Stampa fermata',true)}catch(e){status('Errore: '+e.message,!!chr)}
+  printUI(false)};
 const buzz=p=>{try{navigator.vibrate&&navigator.vibrate(p)}catch{}};
 const pb=$('btnPrint');
 function printUI(on){printing=on;pb.textContent=on?'Ferma la stampa':'Stampa';pb.classList.toggle('stop',on);pb.disabled=false}
