@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#06222e">
+<title>Etichette</title>
+<meta name="claude:search" content="Web app per creare e stampare etichette adesive su una stampante termica Bluetooth da 58 mm. Si scelgono dimensioni, bordo, font, grandezza del testo, immagine e numero di copie, con modelli per testo libero, lista di cose da fare, barattoli della dispensa e scritte grandi. L'anteprima mostra la striscia di carta esattamente come verrà stampata.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&family=Space+Grotesk:wght@500;700&family=Archivo+Black&family=Roboto+Condensed:wght@400;700&family=Bebas+Neue&family=Courier+Prime:wght@400;700&family=Playfair+Display:wght@400;700&family=Caveat:wght@400;700&family=Permanent+Marker&family=Pacifico&family=Fredoka:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* IDEA: un'etichettatrice da banco: striscia di carta che esce a sinistra, pannello comandi a destra.
+   COLOUR: ghiaccio + inchiostro, un solo rosa acceso per l'azione di stampa. */
+:root{color-scheme:light dark;--bg:light-dark(#dff1f7,#06222e);--card:light-dark(#fff,#0c2f3d);--line:light-dark(#b9d9e4,#1d4a5b);--ink:light-dark(#06222e,#e4f3f8);--dim:light-dark(#4a6a76,#8fb3c0);--hot:#ff2e7e;--ok:light-dark(#0a8a55,#3ddc84)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Space Grotesk",Inter,sans-serif;font-weight:700;line-height:1.05;margin:0}
+button,input,select,textarea{font:inherit;color:inherit}
+button{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:0 14px;cursor:pointer}
+input,select,textarea{width:100%;min-height:44px;font-size:16px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:8px 10px}
+input[type=checkbox]{width:22px;min-height:22px;height:22px;accent-color:var(--hot);margin:0;flex:none}
+input[type=range]{padding:0;border:0;background:none;accent-color:var(--hot)}
+:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
+[hidden]{display:none!important}
+label{font-size:14px;color:var(--dim);display:block;margin-bottom:4px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 16px;max-width:1240px;margin:0 auto}
+header h1{font-size:clamp(32px,6vw,44px);margin-right:auto}
+#st{font-size:14px;color:var(--dim);display:flex;align-items:center;gap:8px}
+#st::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--dim)}
+#st.on{color:var(--ok)}#st.on::before{background:var(--ok)}
+#btnConn{background:var(--ink);color:var(--bg);border:0;font-weight:700}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px 120px;display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){.wrap{grid-template-columns:minmax(0,5fr) minmax(0,6fr)}.prev{position:sticky;top:12px;align-self:start}}
+.prev{background:var(--ink);border-radius:18px;padding:18px 14px 14px;display:flex;flex-direction:column;align-items:center;gap:10px}
+.roll{width:min(100%,340px);max-height:min(62vh,640px);overflow:auto;background:#fbfbf8;border-radius:3px 3px 0 0;padding:14px 11.7% 26px;box-shadow:0 0 0 1px #0002}
+.roll canvas{display:block;width:100%;image-rendering:pixelated;image-rendering:crisp-edges}
+#info{color:var(--bg);font-size:14px;text-align:center;opacity:.85}
+#warn{color:#ffb1cd;font-size:14px;text-align:center}
+</style>
+<header>
+  <h1>Etichette</h1>
+  <span id="st" role="status">Stampante non collegata</span>
+  <button id="btnConn">Collega</button>
+</header>
+<div class="wrap">
+<section class="prev" aria-label="Anteprima di stampa">
+  <div class="roll"><canvas id="cv" width="384" height="200"></canvas></div>
+  <div id="info"></div>
+  <div id="warn"></div>
+</section>
+
+<div id="panel">
+<style>
+#panel{display:grid;gap:14px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px}
+.box>h2{font-size:20px;margin-bottom:12px}
+.modes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.modes button{font-size:14px;padding:0 6px}
+.modes button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:700}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}
+.full{grid-column:1/-1}
+.chk{display:flex;align-items:center;gap:10px;font-size:15px;color:var(--ink);min-height:44px;margin:0}
+textarea{min-height:120px;resize:vertical;line-height:1.4}
+.note{font-size:13px;color:var(--dim);margin:6px 0 0}
+output{float:right;color:var(--ink);font-variant-numeric:tabular-nums}
+details.box>summary{font:700 20px/1.1 "Space Grotesk",sans-serif;cursor:pointer;min-height:28px}
+details.box[open]>summary{margin-bottom:12px}
+.presets{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.presets span{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.presets button{border:0;border-radius:0;min-height:40px}
+.presets button+button{border-left:1px solid var(--line);color:var(--dim)}
+.row{display:flex;gap:8px}.row input{flex:1}
+</style>
+
+<div class="box">
+  <h2>Cosa stampare</h2>
+  <div class="modes" id="modes">
+    <button data-mode="text">Testo</button><button data-mode="todo">To-do</button><button data-mode="jar">Dispensa</button><button data-mode="big">Scritta grande</button>
+  </div>
+  <div data-m="text" class="g" style="margin-top:12px">
+    <div class="full"><label for="f_text">Testo</label><textarea id="f_text" data-k="text"></textarea></div>
+    <label class="chk"><input type="checkbox" data-k="firstBig">Prima riga come titolo</label>
+    <label class="chk"><input type="checkbox" data-k="perLine">Un'etichetta per ogni riga</label>
+  </div>
+  <div data-m="todo" class="g" style="margin-top:12px">
+    <div class="full"><label for="f_tt">Titolo</label><input id="f_tt" data-k="todoTitle"></div>
+    <div class="full"><label for="f_ti">Voci, una per riga</label><textarea id="f_ti" data-k="todoItems"></textarea>
+      <p class="note">Scrivi <b>x</b> davanti a una voce per stamparla già spuntata.</p></div>
+    <div><label for="f_ts">Segno</label><select id="f_ts" data-k="todoStyle"><option value="sq">Quadratino</option><option value="ci">Cerchio</option><option value="bu">Pallino</option><option value="da">Trattino</option><option value="num">Numeri</option></select></div>
+    <label class="chk"><input type="checkbox" data-k="todoDate">Data di oggi</label>
+  </div>
+  <div data-m="jar" class="g" style="margin-top:12px">
+    <div class="full"><label for="f_jn">Nome</label><input id="f_jn" data-k="jarName"></div>
+    <div><label for="f_jm">Preparato il</label><input id="f_jm" type="date" data-k="jarMade"></div>
+    <div><label for="f_jd">Scade dopo (giorni)</label><input id="f_jd" type="number" inputmode="numeric" min="0" data-k="jarDays"></div>
+    <div class="full"><label for="f_jx">Nota</label><input id="f_jx" data-k="jarNote"></div>
+  </div>
+  <div data-m="big" class="g" style="margin-top:12px">
+    <div class="full"><label for="f_bt">Scritta (si adatta da sola alla grandezza dell'etichetta)</label><textarea id="f_bt" data-k="bigText" style="min-height:80px"></textarea></div>
+    <div class="full"><label for="f_bs">Riga piccola sotto (facoltativa)</label><input id="f_bs" data-k="bigSub"></div>
+    <label class="chk full"><input type="checkbox" data-k="perLine">Un'etichetta per ogni riga</label>
+  </div>
+  <p class="note" id="sample">Il contenuto iniziale è un esempio: sostituiscilo con il tuo.</p>
+</div>
+
+<div class="box">
+  <h2>Formato</h2>
+  <div class="g">
+    <div><label for="f_w">Larghezza (mm)</label><input id="f_w" type="number" inputmode="decimal" data-k="w"></div>
+    <div><label for="f_h">Altezza (mm)</label><input id="f_h" type="number" inputmode="decimal" data-k="h"></div>
+    <label class="chk"><input type="checkbox" data-k="auto"><span id="autoLbl">Altezza automatica</span></label>
+    <label class="chk"><input type="checkbox" data-k="rot">Ruota: testo lungo il rotolo</label>
+    <div><label for="f_pad">Margine interno <output data-o="pad"></output></label><input id="f_pad" type="range" min="0" max="8" step="0.5" data-k="pad"></div>
+    <div><label for="f_cp">Copie</label><input id="f_cp" type="number" inputmode="numeric" min="1" max="50" data-k="copies"></div>
+    <div><label for="f_gap">Spazio tra etichette <output data-o="gap"></output></label><input id="f_gap" type="range" min="0" max="20" step="1" data-k="gap"></div>
+    <label class="chk"><input type="checkbox" data-k="cut">Linea di taglio</label>
+    <div><label for="f_pos">Posizione sul rotolo</label><select id="f_pos" data-k="pos"><option value="c">Centrata</option><option value="l">A sinistra</option></select></div>
+  </div>
+  <p class="note">La testina stampa al massimo 48 mm di larghezza: il rotolo da 57 mm ha un po' di bordo bianco ai lati.</p>
+</div>
+
+<div class="box">
+  <h2>Scritte</h2>
+  <div class="g">
+    <div class="full"><label for="f_font">Font</label><select id="f_font" data-k="font"></select></div>
+    <div><label for="f_sz">Testo <output data-o="size"></output></label><input id="f_sz" type="range" min="14" max="96" step="1" data-k="size"></div>
+    <div><label for="f_tsz">Titolo <output data-o="tsize"></output></label><input id="f_tsz" type="range" min="18" max="140" step="1" data-k="tsize"></div>
+    <div><label for="f_lh">Interlinea <output data-o="lh"></output></label><input id="f_lh" type="range" min="0.9" max="2" step="0.05" data-k="lh"></div>
+    <div><label for="f_al">Allineamento</label><select id="f_al" data-k="align"><option value="l">A sinistra</option><option value="c">Al centro</option><option value="r">A destra</option></select></div>
+    <div><label for="f_va">In verticale</label><select id="f_va" data-k="valign"><option value="t">In alto</option><option value="c">Al centro</option></select></div>
+    <label class="chk"><input type="checkbox" data-k="bold">Grassetto</label>
+    <label class="chk"><input type="checkbox" data-k="inv">Bianco su nero</label>
+  </div>
+</div>
+
+<div class="box">
+  <h2>Bordo</h2>
+  <div class="g">
+    <div><label for="f_b">Stile</label><select id="f_b" data-k="border"><option value="none">Nessuno</option><option value="solid">Linea</option><option value="double">Doppio</option><option value="dashed">Tratteggiato</option><option value="dotted">Puntini</option></select></div>
+    <div><label for="f_bw">Spessore <output data-o="bw"></output></label><input id="f_bw" type="range" min="1" max="12" step="1" data-k="bw"></div>
+    <div><label for="f_rad">Angoli arrotondati <output data-o="radius"></output></label><input id="f_rad" type="range" min="0" max="10" step="0.5" data-k="radius"></div>
+    <div><label for="f_in">Distanza dal bordo <output data-o="binset"></output></label><input id="f_in" type="range" min="0" max="5" step="0.5" data-k="binset"></div>
+  </div>
+</div>
+
+<div class="box">
+  <h2>Immagine o logo</h2>
+  <div class="g">
+    <div class="full"><label for="f_img">Scegli un'immagine (viene convertita in bianco e nero)</label><input id="f_img" type="file" accept="image/*"></div>
+    <div><label for="f_ip">Posizione</label><select id="f_ip" data-k="imgPos"><option value="top">Sopra il testo</option><option value="left">A sinistra</option></select></div>
+    <div><label for="f_is">Larghezza <output data-o="imgSize"></output></label><input id="f_is" type="range" min="5" max="48" step="1" data-k="imgSize"></div>
+    <div><label for="f_ib">Luminosità <output data-o="imgBright"></output></label><input id="f_ib" type="range" min="-60" max="60" step="5" data-k="imgBright"></div>
+    <button id="imgDel" type="button">Togli immagine</button>
+  </div>
+</div>
+
+<div class="box">
+  <h2>Modelli salvati</h2>
+  <div class="row"><input id="pName" placeholder="Nome, es. Barattoli cucina" aria-label="Nome del modello"><button id="pSave" type="button">Salva</button></div>
+  <div class="presets" id="presets"></div>
+  <p class="note">Salva formato, stile e testo attuali. Restano su questo telefono.</p>
+</div>
+
+<details class="box">
+  <summary>Stampante</summary>
+  <div class="g">
+    <div><label for="p_mode">Invio</label><select id="p_mode" data-p="mode"><option value="safe">Sicuro (consigliato)</option><option value="fast">Veloce</option></select></div>
+    <div><label for="p_chunk">Blocco BLE (byte)</label><input id="p_chunk" type="number" inputmode="numeric" data-p="chunk"></div>
+    <div><label for="p_pause">Pausa tra blocchi (ms)</label><input id="p_pause" type="number" inputmode="numeric" data-p="pause"></div>
+    <div><label for="p_feed">Avanzamento finale (mm)</label><input id="p_feed" type="number" inputmode="numeric" data-p="feed"></div>
+    <div class="full"><label for="p_thr">Soglia del nero <output data-po="thr"></output></label><input id="p_thr" type="range" min="60" max="220" step="5" data-p="thr"></div>
+    <button id="btnTest" type="button">Stampa di prova</button>
+  </div>
+  <p class="note">Se la stampa esce rovinata: modalità Sicuro, blocco 20, pausa 20–30 ms.</p>
+</details>
+</div>
+</div>
+
+<style>
+.bar{position:fixed;left:0;right:0;bottom:0;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(8px);border-top:1px solid var(--line)}
+.bar div{max-width:1240px;margin:0 auto;display:flex;gap:10px;align-items:center}
+#btnPrint{flex:1;min-height:56px;background:var(--hot);color:#fff;border:0;font:700 20px "Space Grotesk",sans-serif;border-radius:14px}
+#btnPrint:disabled{opacity:.6}
+</style>
+<div class="bar"><div><button id="btnPrint">Stampa</button></div></div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const store={get(k,d){try{const v=localStorage.getItem('etq_'+k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem('etq_'+k,JSON.stringify(v))}catch{}}};
+const pad2=n=>String(n).padStart(2,'0');
+const isoToday=()=>{const d=new Date();return d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate())};
+const itDate=iso=>{if(!iso)return'';const [y,m,d]=iso.split('-');return d+'/'+m+'/'+y};
+const addDays=(iso,n)=>{const [y,m,d]=iso.split('-').map(Number);const t=new Date(y,m-1,d+n);return t.getFullYear()+'-'+pad2(t.getMonth()+1)+'-'+pad2(t.getDate())};
+
+const FONTS=['Inter','Roboto Condensed','Archivo Black','Bebas Neue','Space Grotesk','Fredoka','Courier Prime','Playfair Display','Caveat','Permanent Marker','Pacifico'];
+$('f_font').innerHTML=FONTS.map(f=>`<option value="${f}" style="font-family:'${f}'">${f}</option>`).join('');
+
+const DEF={mode:'todo',text:'Cavi e caricatori\nScatola 3',firstBig:true,perLine:false,
+  todoTitle:'Spesa',todoItems:'Latte\nPane\nx Caffè\nUova\nPomodori',todoStyle:'sq',todoDate:false,
+  jarName:'Sugo di pomodoro',jarMade:'',jarDays:'5',jarNote:'Tenere in frigo',
+  bigText:'FARINA',bigSub:'00 · 1 kg',
+  w:48,h:30,auto:true,rot:false,pad:2.5,copies:1,gap:4,cut:true,pos:'c',
+  font:'Inter',size:30,tsize:46,lh:1.25,align:'l',valign:'c',bold:false,inv:false,
+  border:'solid',bw:3,radius:2,binset:0.5,img:null,imgPos:'top',imgSize:20,imgBright:0};
+const S=Object.assign({},DEF,store.get('state',{}));
+const old=(()=>{try{return JSON.parse(localStorage.getItem('cas_common2')||'{}')}catch{return{}}})();
+const P=Object.assign({mode:old.mode||'safe',chunk:old.chunk||'20',pause:old.pause||'15',feed:'12',thr:'140'},store.get('printer',{}));
+let presets=store.get('presets',{});
+let edited=!!store.get('state',null);
+
+/* ---------- immagine ---------- */
+let imgEl=null;
+function loadImg(){imgEl=null;if(!S.img)return Promise.resolve();return new Promise(r=>{const i=new Image();i.onload=()=>{imgEl=i;r()};i.onerror=()=>r();i.src=S.img})}
+function dither(w,h,inv){
+  const c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d');
+  g.fillStyle='#fff';g.fillRect(0,0,w,h);g.drawImage(imgEl,0,0,w,h);
+  const im=g.getImageData(0,0,w,h),d=im.data,L=new Float32Array(w*h),br=+S.imgBright;
+  for(let i=0;i<w*h;i++)L[i]=d[i*4]*.299+d[i*4+1]*.587+d[i*4+2]*.114+br;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=y*w+x,o=L[i]<128?0:255,e=L[i]-o;L[i]=o;
+    if(x+1<w)L[i+1]+=e*7/16;if(y+1<h){if(x)L[i+w-1]+=e*3/16;L[i+w]+=e*5/16;if(x+1<w)L[i+w+1]+=e/16}}
+  for(let i=0;i<w*h;i++){let v=L[i]<128?0:255;if(inv)v=255-v;d[i*4]=d[i*4+1]=d[i*4+2]=v;d[i*4+3]=255}
+  g.putImageData(im,0,0);return c}
+
+/* ---------- contenuto ---------- */
+const MM=8; // 203 dpi = 8 punti per mm
+const fnt=b=>`${b.bold?700:400} ${Math.round(b.px)}px "${S.font}", sans-serif`;
+function wrap(g,t,maxW){
+  if(!isFinite(maxW)||g.measureText(t).width<=maxW)return[t];
+  const out=[];let cur='';
+  for(const w of t.split(' ')){const tryL=cur?cur+' '+w:w;
+    if(g.measureText(tryL).width<=maxW){cur=tryL;continue}
+    if(cur)out.push(cur);cur='';
+    if(g.measureText(w).width<=maxW){cur=w;continue}
+    let part='';for(const ch of w){if(g.measureText(part+ch).width>maxW&&part){out.push(part);part=''}part+=ch}cur=part}
+  if(cur||!out.length)out.push(cur);return out}
+
+function blocks(g,line,innerW,innerH){
+  const T=+S.size,TT=+S.tsize,b=[];
+  if(S.mode==='text'){const ls=(line??S.text).split('\n');const t1=S.firstBig&&ls.length>1&&line==null;
+    ls.forEach((t,i)=>b.push({t,px:t1&&!i?TT:T,bold:S.bold||(t1&&!i),after:t1&&!i?T*.2:0}))}
+  else if(S.mode==='todo'){
+    if(S.todoTitle.trim())b.push({t:S.todoTitle.trim(),px:TT,bold:true,after:S.todoDate?0:T*.3});
+    if(S.todoDate)b.push({t:itDate(isoToday()),px:T*.7,bold:false,after:T*.3});
+    let n=0;for(const raw of S.todoItems.split('\n')){if(!raw.trim())continue;const m=raw.match(/^\s*(x|✓|\[x\])\s+/i);
+      b.push({t:m?raw.slice(m[0].length).trim():raw.trim(),px:T,bold:S.bold,box:S.todoStyle,checked:!!m,n:++n})}}
+  else if(S.mode==='jar'){const made=S.jarMade||isoToday();
+    if(S.jarName.trim())b.push({t:S.jarName.trim(),px:TT,bold:true,after:T*.3});
+    b.push({t:'Preparato il '+itDate(made),px:T,bold:S.bold});
+    const dd=parseInt(S.jarDays);if(dd>0)b.push({t:'Scade il '+itDate(addDays(made,dd)),px:T,bold:true});
+    if(S.jarNote.trim())b.push({t:S.jarNote.trim(),px:T*.85,bold:false,before:T*.25})}
+  else{const ls=(line??S.bigText).split('\n').filter(s=>s.trim()),sub=S.bigSub.trim(),lh=+S.lh;
+    if(!ls.length)return b;
+    g.font=`700 100px "${S.font}", sans-serif`;const wmax=Math.max(...ls.map(t=>g.measureText(t.trim()).width))||1;
+    let px=isFinite(innerW)?innerW/wmax*100:999;
+    if(innerH){const avail=innerH-(sub?T*lh:0);px=Math.min(px,avail/(ls.length*Math.min(lh,1.05)))}
+    px=Math.max(12,Math.min(px,isFinite(innerW)?400:Math.max(12,(innerH||200)*.9)));
+    ls.forEach(t=>b.push({t:t.trim(),px,bold:true,lhx:Math.min(lh,1.05)}));
+    if(sub)b.push({t:sub,px:T,bold:S.bold})}
+  return b}
+
+function layout(g,maxW,innerH,line){
+  const bl=blocks(g,line,maxW,innerH);const rows=[];let y=0,w=0;
+  for(const b of bl){y+=b.before||0;g.font=fnt(b);const ind=b.box?Math.round(b.px*(b.box==='num'?1.3:1.05)):0;
+    const rh=b.px*(b.lhx||+S.lh);
+    wrap(g,b.t,maxW-ind).forEach((t,i)=>{const lw=g.measureText(t).width+ind;rows.push({b,t,y,rh,ind,first:!i,lw});y+=rh;w=Math.max(w,lw)});
+    y+=b.after||0}
+  return{rows,h:y,w}}
+
+function drawRows(g,L,x0,y0,boxW,fg){
+  g.fillStyle=g.strokeStyle=fg;g.textBaseline='middle';
+  for(const r of L.rows){const b=r.b;g.font=fnt(b);
+    const x=S.align==='c'?x0+(boxW-r.lw)/2:S.align==='r'?x0+boxW-r.lw:x0,cy=y0+r.y+r.rh/2;
+    g.textAlign='left';g.fillText(r.t,x+r.ind,cy+b.px*.04);
+    if(!b.box||!r.first)continue;
+    const s=b.px*.62,lw=Math.max(2,Math.round(b.px*.08)),bx=x+lw/2,by=cy-s/2;g.lineWidth=lw;g.lineJoin=g.lineCap='round';
+    if(b.box==='sq')g.strokeRect(bx,by,s,s);
+    else if(b.box==='ci'){g.beginPath();g.arc(bx+s/2,cy,s/2,0,7);g.stroke()}
+    else if(b.box==='bu'){g.beginPath();g.arc(bx+s/2,cy,s*.22,0,7);g.fill()}
+    else if(b.box==='da'){g.beginPath();g.moveTo(bx+s*.1,cy);g.lineTo(bx+s*.8,cy);g.stroke()}
+    else if(b.box==='num'){g.textAlign='right';g.fillText(b.n+'.',x+r.ind-b.px*.25,cy+b.px*.04);g.textAlign='left'}
+    if(b.checked&&b.box!=='num'){g.lineWidth=lw*1.4;g.beginPath();g.moveTo(bx+s*.12,cy+s*.02);g.lineTo(bx+s*.42,cy+s*.34);g.lineTo(bx+s*1.05,by-s*.25);g.stroke();
+      g.lineWidth=Math.max(2,b.px*.06);g.beginPath();g.moveTo(x+r.ind,cy+b.px*.04);g.lineTo(x+r.lw,cy+b.px*.04);g.stroke()}}}
+
+function roundRect(g,x,y,w,h,r){r=Math.max(0,Math.min(r,w/2,h/2));g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath()}
+
+function lims(){const rot=!!S.rot;
+  const w=Math.max(10,Math.min(rot?300:48,+S.w||48)),h=Math.max(8,Math.min(rot?48:300,+S.h||30));return{w,h,rot}}
+
+/* disegna una singola etichetta (orientamento di lettura) */
+function label(line){
+  const {w,h,rot}=lims(),auto=!!S.auto;
+  const bw=S.border==='none'?0:+S.bw*(S.border==='double'?2.6:1),ins=+S.binset*MM;
+  const edge=bw+ins+(+S.pad*MM);
+  const tmp=document.createElement('canvas').getContext('2d');
+  let W=Math.round(w*MM),H=Math.round(h*MM);
+  const autoW=auto&&rot,autoH=auto&&!rot;
+  let innerW=autoW?Infinity:W-2*edge,innerH=autoH?null:H-2*edge;
+  // immagine
+  let iw=0,ih=0,ic=null;const left=S.imgPos==='left',gap=Math.round(+S.size*.35);
+  if(imgEl){iw=Math.round(+S.imgSize*MM);if(isFinite(innerW))iw=Math.min(iw,Math.round(innerW));ih=Math.round(iw*imgEl.height/imgEl.width);
+    if(innerH&&ih>innerH){ih=Math.round(innerH);iw=Math.round(ih*imgEl.width/imgEl.height)}ic=dither(Math.max(1,iw),Math.max(1,ih),!!S.inv)}
+  const txtW=ic&&left?innerW-iw-gap:innerW,txtH=innerH&&ic&&!left?innerH-ih-gap:innerH;
+  const L=layout(tmp,Math.max(20,txtW),txtH,line);
+  const hasTxt=L.rows.length>0;
+  let cw=ic?(left?iw+(hasTxt?gap:0)+L.w:Math.max(iw,L.w)):L.w,ch=ic?(left?Math.max(ih,L.h):ih+(hasTxt?gap:0)+L.h):L.h;
+  if(autoH)H=Math.ceil(ch+2*edge);if(autoW)W=Math.ceil(cw+2*edge);
+  H=Math.max(H,8*MM);W=Math.max(W,10*MM);
+  const iW=W-2*edge,iH=H-2*edge,over=ch>iH+1||(!autoW&&L.w>iW+1);
+  const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');
+  const bg=S.inv?'#000':'#fff',fg=S.inv?'#fff':'#000';
+  g.fillStyle='#fff';g.fillRect(0,0,W,H);
+  const r=+S.radius*MM;
+  g.fillStyle=bg;roundRect(g,0,0,W,H,S.inv?r:0);g.fill();
+  if(bw){g.strokeStyle=fg;const t=+S.bw;g.lineWidth=t;g.setLineDash(S.border==='dashed'?[t*4,t*2.5]:S.border==='dotted'?[0.1,t*2.2]:[]);g.lineCap=S.border==='dotted'?'round':'butt';
+    roundRect(g,ins+t/2,ins+t/2,W-2*ins-t,H-2*ins-t,r);g.stroke();
+    if(S.border==='double'){const o=ins+t*2.1;roundRect(g,o,o,W-2*o,H-2*o,Math.max(0,r-t*1.6));g.lineWidth=Math.max(1,t*.5);g.stroke()}
+    g.setLineDash([])}
+  let y0=edge+(S.valign==='c'?Math.max(0,(iH-ch)/2):0);
+  g.save();roundRect(g,edge-1,edge-1,iW+2,iH+2,0);g.clip();
+  if(ic){if(left){const yy=y0+(ch-ih)/2;const xx=S.align==='c'&&!hasTxt?edge+(iW-iw)/2:edge;g.drawImage(ic,xx,yy);if(hasTxt)drawRows(g,L,edge+iw+gap,y0+(ch-L.h)/2,iW-iw-gap,fg)}
+    else{g.drawImage(ic,S.align==='l'?edge:S.align==='r'?edge+iW-iw:edge+(iW-iw)/2,y0);drawRows(g,L,edge,y0+ih+gap,iW,fg)}}
+  else drawRows(g,L,edge,y0,iW,fg);
+  g.restore();
+  return{c,W,H,over}}
+
+/* striscia completa: tutte le etichette in fila, come esce dalla stampante */
+let JOB=null;
+function compose(){
+  const lines=S.perLine&&(S.mode==='text'||S.mode==='big')?(S.mode==='text'?S.text:S.bigText).split('\n').filter(s=>s.trim()):[null];
+  const copies=Math.max(1,Math.min(50,parseInt(S.copies)||1));
+  const labs=[];let over=false;
+  for(const ln of lines){const l=label(ln);over=over||l.over;for(let k=0;k<copies;k++)labs.push(l)}
+  const rot=!!S.rot,gap=Math.round(+S.gap*MM);
+  const across=l=>rot?l.H:l.W,along=l=>rot?l.W:l.H;
+  const total=labs.reduce((s,l)=>s+along(l),0)+gap*(labs.length-1);
+  const cv=$('cv');cv.width=384;cv.height=Math.max(8,total);
+  const g=cv.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,384,cv.height);
+  let y=0;
+  labs.forEach((l,i)=>{const a=across(l),x=S.pos==='l'?0:Math.round((384-a)/2);
+    if(rot){g.save();g.translate(x+a,y);g.rotate(Math.PI/2);g.drawImage(l.c,0,0);g.restore()}else g.drawImage(l.c,x,y);
+    y+=along(l);
+    if(i<labs.length-1){if(S.cut&&gap>=2){g.fillStyle='#000';const cy=y+Math.floor(gap/2);for(let xx=0;xx<384;xx+=14)g.fillRect(xx,cy,7,2)}y+=gap}});
+  // bianco e nero puro, esattamente come la testina termica
+  const thr=+P.thr,im=g.getImageData(0,0,384,cv.height),d=im.data;
+  for(let i=0;i<d.length;i+=4){const v=(d[i]*.299+d[i+1]*.587+d[i+2]*.114)<thr?0:255;d[i]=d[i+1]=d[i+2]=v;d[i+3]=255}
+  g.putImageData(im,0,0);
+  JOB={im,h:cv.height,n:labs.length};
+  const f=labs[0];const mm=v=>Math.round(v/MM*10)/10;
+  const dims=rot?`${mm(f.W)} × ${mm(f.H)} mm (ruotata)`:`${mm(f.W)} × ${mm(f.H)} mm`;
+  $('info').textContent=`${dims} · ${labs.length} ${labs.length===1?'etichetta':'etichette'} · ${mm(cv.height)} mm di carta`;
+  $('warn').textContent=over?'Il contenuto non entra: aumenta le dimensioni o riduci il testo.':'';
+}
+
+let pending=false;
+async function draw(){if(pending)return;pending=true;
+  await new Promise(r=>requestAnimationFrame(r));
+  try{await Promise.all([document.fonts.load(`400 30px "${S.font}"`),document.fonts.load(`700 30px "${S.font}"`)])}catch{}
+  pending=false;compose()}
+
+/* ---------- interfaccia ---------- */
+function outputs(){
+  const v={pad:S.pad+' mm',gap:S.gap+' mm',size:(S.size/MM).toFixed(1)+' mm',tsize:(S.tsize/MM).toFixed(1)+' mm',lh:(+S.lh).toFixed(2),
+    bw:S.bw+' pt',radius:S.radius+' mm',binset:S.binset+' mm',imgSize:S.imgSize+' mm',imgBright:(S.imgBright>0?'+':'')+S.imgBright};
+  document.querySelectorAll('[data-o]').forEach(o=>o.textContent=v[o.dataset.o]);
+  document.querySelector('[data-po=thr]').textContent=P.thr}
+function syncUI(){
+  document.querySelectorAll('[data-k]').forEach(el=>{const k=el.dataset.k;if(el.type==='checkbox')el.checked=!!S[k];else if(el.type!=='file')el.value=S[k]??''});
+  document.querySelectorAll('[data-p]').forEach(el=>el.value=P[el.dataset.p]);
+  if(!S.jarMade)$('f_jm').value=isoToday();
+  modeUI();outputs()}
+function modeUI(){
+  document.querySelectorAll('#modes button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===S.mode));
+  document.querySelectorAll('[data-m]').forEach(d=>d.hidden=d.dataset.m!==S.mode);
+  $('autoLbl').textContent=S.rot?'Lunghezza automatica':'Altezza automatica';
+  $('f_h').disabled=!!S.auto&&!S.rot;$('f_w').disabled=!!S.auto&&!!S.rot;
+  $('f_w').max=S.rot?300:48;$('f_h').max=S.rot?48:300;
+  $('sample').hidden=edited}
+function save(){store.set('state',S)}
+const onEdit=e=>{const el=e.target,k=el.dataset.k;
+  if(k){S[k]=el.type==='checkbox'?el.checked:el.value;if(el.tagName==='TEXTAREA'||el.type==='text'||!el.type||el.type==='date')edited=true;
+    if(k==='rot'){const t=S.w;S.w=S.h;S.h=t;$('f_w').value=S.w;$('f_h').value=S.h}
+    save();modeUI();outputs();draw()}
+  else if(el.dataset.p){P[el.dataset.p]=el.value;store.set('printer',P);outputs();draw()}};
+$('panel').addEventListener('input',onEdit);$('panel').addEventListener('change',onEdit);
+$('modes').onclick=e=>{const m=e.target.dataset.mode;if(m){S.mode=m;save();modeUI();draw()}};
+$('f_img').onchange=e=>{const f=e.target.files[0];if(!f)return;const rd=new FileReader();
+  rd.onload=()=>{const i=new Image();i.onload=()=>{const k=Math.min(1,600/Math.max(i.width,i.height)),c=document.createElement('canvas');
+    c.width=Math.round(i.width*k);c.height=Math.round(i.height*k);const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(i,0,0,c.width,c.height);
+    S.img=c.toDataURL('image/jpeg',.85);save();loadImg().then(draw)};i.src=rd.result};rd.readAsDataURL(f)};
+$('imgDel').onclick=()=>{S.img=null;$('f_img').value='';save();loadImg().then(draw)};
+
+function drawPresets(){const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  $('presets').innerHTML=Object.keys(presets).map(n=>`<span><button data-load="${esc(n)}">${esc(n)}</button><button data-del="${esc(n)}" aria-label="Elimina ${esc(n)}">×</button></span>`).join('')||'<p class="note" style="margin:0">Nessun modello salvato.</p>'}
+$('pSave').onclick=()=>{const n=$('pName').value.trim();if(!n){$('pName').focus();return}presets[n]=Object.assign({},S);store.set('presets',presets);$('pName').value='';drawPresets()};
+$('presets').onclick=e=>{const l=e.target.dataset.load,d=e.target.dataset.del;
+  if(l&&presets[l]){Object.assign(S,DEF,presets[l]);edited=true;save();syncUI();loadImg().then(draw)}
+  if(d){delete presets[d];store.set('presets',presets);drawPresets()}};
+
+/* ---------- Bluetooth ---------- */
+const SVC='e7810a71-73ae-499d-8c15-faa9aef0c3f2',CHR='bef8d6c9-9c21-4c9e-b632-bd58c1009f9f';
+const OTHER_SVCS=['000018f0-0000-1000-8000-00805f9b34fb','49535343-fe7d-4af5-8fa9-9fafd205e455','0000ff00-0000-1000-8000-00805f9b34fb'];
+let dev=null,chr=null;
+const status=(t,on)=>{$('st').textContent=t;$('st').classList.toggle('on',!!on)};
+async function attach(){const srv=await dev.gatt.connect();let found=null;
+  for(const s of await srv.getPrimaryServices()){for(const c of await s.getCharacteristics()){
+    if(c.uuid===CHR){found=c;break}if(!found&&(c.properties.write||c.properties.writeWithoutResponse))found=c}
+    if(found&&found.uuid===CHR)break}
+  if(!found)throw new Error('nessun canale di scrittura trovato');chr=found;status('Collegata: '+(dev.name||'MTP-II'),true)}
+$('btnConn').onclick=async()=>{
+  if(!navigator.bluetooth){status('Bluetooth web non disponibile: apri in Chrome su Android',false);return}
+  try{if(!dev){dev=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:[SVC,...OTHER_SVCS]});
+      dev.addEventListener('gattserverdisconnected',()=>{chr=null;status('Disconnessa: tocca Collega',false)})}
+    status('Collegamento…');await attach()}catch(e){dev=dev&&dev.gatt?dev:null;status('Errore: '+e.message,false)}};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function send(data){
+  if(!chr||!dev?.gatt.connected){if(dev){status('Ricollegamento…');await attach()}else throw new Error('prima collega la stampante')}
+  const n=Math.max(10,Math.min(500,parseInt(P.chunk)||20)),ps=Math.max(0,parseInt(P.pause)||0);
+  const safe=P.mode!=='fast'&&chr.properties.write;
+  for(let i=0;i<data.length;i+=n){const part=data.slice(i,i+n);
+    if(safe)await (chr.writeValueWithResponse?chr.writeValueWithResponse(part):chr.writeValue(part));
+    else if(chr.properties.writeWithoutResponse&&chr.writeValueWithoutResponse)await chr.writeValueWithoutResponse(part);
+    else await chr.writeValue(part);
+    if(ps)await sleep(ps);
+    if(data.length>400)status('Stampa… '+Math.min(100,Math.round((i+n)/data.length*100))+'%',true)}}
+
+/* immagine raster ESC/POS (GS v 0) a bande da 128 righe */
+function escpos(){
+  const {im,h}=JOB,d=im.data,BW=48,out=[0x1b,0x40];
+  for(let y0=0;y0<h;y0+=128){const bh=Math.min(128,h-y0);
+    out.push(0x1d,0x76,0x30,0,BW,0,bh&255,bh>>8);
+    for(let y=y0;y<y0+bh;y++)for(let x=0;x<BW;x++){let v=0;for(let k=0;k<8;k++)if(d[(y*384+x*8+k)*4]===0)v|=0x80>>k;out.push(v)}}
+  let f=Math.round((parseFloat(P.feed)||0)*MM);while(f>0){const s=Math.min(255,f);out.push(0x1b,0x4a,s);f-=s}
+  return new Uint8Array(out)}
+
+const buzz=p=>{try{navigator.vibrate&&navigator.vibrate(p)}catch{}};
+$('btnPrint').onclick=async()=>{
+  await draw();if(!JOB)return;
+  $('btnPrint').disabled=true;
+  try{await send(escpos());status('Stampato ✓ ('+JOB.n+')',true);buzz(60)}
+  catch(e){status('Errore stampa: '+e.message,!!chr);buzz([80,60,80])}
+  $('btnPrint').disabled=false};
+$('btnTest').onclick=async()=>{const t=[0x1b,0x40,0x1b,0x61,1];for(const ch of 'PROVA ETICHETTE OK\n12345678901234567890123456789012\n')t.push(ch.charCodeAt(0));t.push(0x1b,0x64,3);
+  try{await send(new Uint8Array(t));status('Prova inviata',true)}catch(e){status('Errore: '+e.message,!!chr)}};
+
+syncUI();drawPresets();loadImg().then(draw);
+document.fonts.ready.then(draw);
+window.__t={S,compose,escpos:()=>escpos(),job:()=>JOB,sync:syncUI,draw};
+}
+</script>
+</body>
+</html>
