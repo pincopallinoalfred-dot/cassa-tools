@@ -188,6 +188,7 @@ details.box[open]>summary{margin-bottom:12px}
 .bar div{max-width:1240px;margin:0 auto;display:flex;gap:10px;align-items:center}
 #btnPrint{flex:1;min-height:56px;background:var(--hot);color:#fff;border:0;font:700 20px "Space Grotesk",sans-serif;border-radius:14px}
 #btnPrint:disabled{opacity:.6}
+#btnPrint.stop{background:var(--ink);color:var(--bg)}
 </style>
 <div class="bar"><div><button id="btnPrint">Stampa</button></div></div>
 
@@ -420,7 +421,8 @@ $('btnConn').onclick=async()=>{
       dev.addEventListener('gattserverdisconnected',()=>{chr=null;status('Disconnessa: tocca Collega',false)})}
     status('Collegamento…');await attach()}catch(e){dev=dev&&dev.gatt?dev:null;status('Errore: '+e.message,false)}};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-async function send(data){
+let printing=false,abort=false;
+async function send(data,prog){
   if(!chr||!dev?.gatt.connected){if(dev){status('Ricollegamento…');await attach()}else throw new Error('prima collega la stampante')}
   const n=Math.max(10,Math.min(500,parseInt(P.chunk)||20)),ps=Math.max(0,parseInt(P.pause)||0);
   const safe=P.mode!=='fast'&&chr.properties.write;
@@ -429,39 +431,51 @@ async function send(data){
     else if(chr.properties.writeWithoutResponse&&chr.writeValueWithoutResponse)await chr.writeValueWithoutResponse(part);
     else await chr.writeValue(part);
     if(ps)await sleep(ps);
-    if(data.length>400)status('Stampa… '+Math.min(100,Math.round((i+n)/data.length*100))+'%',true)}}
+    if(prog)prog(Math.min(n,data.length-i));else if(data.length>400)status('Stampa… '+Math.min(100,Math.round((i+n)/data.length*100))+'%',true)}}
+async function sendJob(segs){
+  const tot=segs.reduce((a,x)=>a+x.length,0);let done=0;
+  const prog=k=>{done+=k;status('Stampa… '+Math.min(100,Math.round(done/tot*100))+'%',true)};
+  for(let i=0;i<segs.length;i++){
+    if(abort&&i<segs.length-1){await send(new Uint8Array(tail()));return false}
+    await send(segs[i],prog)}
+  return true}
 
 /* immagine raster ESC/POS (GS v 0) a bande da 128 righe */
 function escpos(){
-  const {im,h}=JOB,d=im.data,BW=48,out=[0x1b,0x40];
+  const {im,h}=JOB,d=im.data,BW=48,segs=[];let out=[0x1b,0x40];const cut=()=>{segs.push(new Uint8Array(out));out=[]};
   const blk=(x,y)=>y<h&&d[(y*384+x)*4]===0;
   if(P.raster!=='cont'){
     /* a strisce da 24 punti (ESC * 33): la stampante riceve tutta la striscia e la stampa in un colpo solo,
        così non si ferma a metà lettera e non lascia righe bianche */
     out.push(0x1b,0x33,24);
-    for(let y0=0;y0<h;y0+=24){out.push(0x1b,0x2a,33,384&255,384>>8);
+    for(let y0=0;y0<h;y0+=24){cut();out.push(0x1b,0x2a,33,384&255,384>>8);
       for(let x=0;x<384;x++)for(let k=0;k<3;k++){let v=0;for(let b=0;b<8;b++)if(blk(x,y0+k*8+b))v|=0x80>>b;out.push(v)}
       out.push(0x0a)}
-    out.push(0x1b,0x32);
-  }else for(let y0=0;y0<h;y0+=128){const bh=Math.min(128,h-y0);
+    cut();out.push(0x1b,0x32);
+  }else for(let y0=0;y0<h;y0+=128){cut();const bh=Math.min(128,h-y0);
     out.push(0x1d,0x76,0x30,0,BW,0,bh&255,bh>>8);
     for(let y=y0;y<y0+bh;y++)for(let x=0;x<BW;x++){let v=0;for(let k=0;k<8;k++)if(d[(y*384+x*8+k)*4]===0)v|=0x80>>k;out.push(v)}}
-  let f=Math.round((parseFloat(P.feed)||0)*MM);while(f>0){const s=Math.min(255,f);out.push(0x1b,0x4a,s);f-=s}
-  return new Uint8Array(out)}
+  cut();out=tail();cut();
+  return segs.filter(x=>x.length)}
+function tail(){const out=[0x1b,0x32];let f=Math.round((parseFloat(P.feed)||0)*MM);while(f>0){const s=Math.min(255,f);out.push(0x1b,0x4a,s);f-=s}return out}
 
 const buzz=p=>{try{navigator.vibrate&&navigator.vibrate(p)}catch{}};
-$('btnPrint').onclick=async()=>{
+const pb=$('btnPrint');
+function printUI(on){printing=on;pb.textContent=on?'Ferma la stampa':'Stampa';pb.classList.toggle('stop',on);pb.disabled=false}
+pb.onclick=async()=>{
+  if(printing){abort=true;pb.disabled=true;pb.textContent='Fermo…';return}
   await draw();if(!JOB)return;
-  $('btnPrint').disabled=true;
-  try{await send(escpos());status('Stampato ✓ ('+JOB.n+')',true);buzz(60)}
+  abort=false;printUI(true);
+  try{const ok=await sendJob(escpos());
+    if(ok){status('Stampato ✓ ('+JOB.n+')',true);buzz(60)}else{status('Stampa fermata',true);buzz([40,40,40])}}
   catch(e){status('Errore stampa: '+e.message,!!chr);buzz([80,60,80])}
-  $('btnPrint').disabled=false};
+  printUI(false)};
 $('btnTest').onclick=async()=>{const t=[0x1b,0x40,0x1b,0x61,1];for(const ch of 'PROVA ETICHETTE OK\n12345678901234567890123456789012\n')t.push(ch.charCodeAt(0));t.push(0x1b,0x64,3);
   try{await send(new Uint8Array(t));status('Prova inviata',true)}catch(e){status('Errore: '+e.message,!!chr)}};
 
 syncUI();drawPresets();loadImg().then(draw);
 document.fonts.ready.then(draw);
-window.__t={S,compose,escpos:()=>escpos(),job:()=>JOB,sync:syncUI,draw};
+window.__t={S,compose,escpos:()=>{const a=escpos(),o=new Uint8Array(a.reduce((t,x)=>t+x.length,0));let i=0;for(const x of a){o.set(x,i);i+=x.length}return o},job:()=>JOB,sync:syncUI,draw};
 }
 </script>
 </body>
