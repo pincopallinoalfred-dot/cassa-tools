@@ -171,9 +171,9 @@ details.box[open]>summary{margin-bottom:12px}
   <summary>Stampante</summary>
   <div class="g">
     <div><label for="p_mode">Invio</label><select id="p_mode" data-p="mode"><option value="safe">Sicuro (consigliato)</option><option value="fast">Veloce</option></select></div>
-    <div><label for="p_raster">Metodo di stampa</label><select id="p_raster" data-p="raster"><option value="band">A strisce (consigliato)</option><option value="cont">Immagine continua</option></select></div>
+    <div><label for="p_raster">Metodo di stampa</label><select id="p_raster" data-p="raster"><option value="mem">In memoria (consigliato)</option><option value="band">A strisce</option><option value="cont">Immagine continua</option></select></div>
     <div><label for="p_speed">Velocità di invio</label><select id="p_speed"><option value="">Personalizzata</option><option value="lenta">Lenta</option><option value="media">Media</option><option value="veloce">Veloce</option><option value="massima">Massima</option></select></div>
-    <button id="btnSpd" type="button">Stampa prova velocità</button>
+    <button id="btnSpd" type="button">Stampa prova metodo</button>
     <div><label for="p_ls">Passo delle strisce</label><select id="p_ls" data-p="ls"><option value="24">24 (normale)</option><option value="23">23</option><option value="22">22</option><option value="21">21</option><option value="20">20</option></select></div>
     <button id="btnCal" type="button">Stampa prova righe</button>
     <div><label for="p_chunk">Blocco BLE (byte)</label><input id="p_chunk" type="number" inputmode="numeric" data-p="chunk"></div>
@@ -182,7 +182,7 @@ details.box[open]>summary{margin-bottom:12px}
     <div class="full"><label for="p_thr">Soglia del nero <output data-po="thr"></output></label><input id="p_thr" type="range" min="60" max="220" step="5" data-p="thr"></div>
     <button id="btnTest" type="button">Stampa di prova</button>
   </div>
-  <p class="note">Righe bianche nelle scritte: la stampante si ferma ad aspettare i dati e, quando riparte, la testina è fredda. Tocca <b>Stampa prova velocità</b> e scegli la velocità più alta che esce pulita. Poi, se servisse, <b>Stampa prova righe</b>, guarda quale riquadro nero esce senza righe e scegli quel numero in Passo delle strisce. Stampa rovinata o pezzi mancanti: invio Sicuro, blocco 20, pausa 20–30 ms. Se va tutto bene puoi provare blocco 100 e pausa 0 per stampare più in fretta.</p>
+  <p class="note">Righe bianche nelle scritte: la stampante si ferma ad aspettare i dati e, quando riparte, la testina è fredda. Tocca <b>Stampa prova metodo</b> e scegli il metodo che esce pulito. Con il metodo a strisce puoi usare anche <b>Stampa prova righe</b>, guarda quale riquadro nero esce senza righe e scegli quel numero in Passo delle strisce. Stampa rovinata o pezzi mancanti: invio Sicuro, blocco 20, pausa 20–30 ms. Se va tutto bene puoi provare blocco 100 e pausa 0 per stampare più in fretta.</p>
 </details>
 </div>
 </div>
@@ -217,7 +217,8 @@ const DEF={mode:'todo',text:'Cavi e caricatori\nScatola 3',firstBig:true,perLine
   border:'solid',bw:3,radius:2,binset:0.5,img:null,imgPos:'top',imgSize:20,imgBright:0};
 const S=Object.assign({},DEF,store.get('state',{}));
 const old=(()=>{try{return JSON.parse(localStorage.getItem('cas_common2')||'{}')}catch{return{}}})();
-const P=Object.assign({mode:old.mode||'safe',chunk:old.chunk||'20',pause:old.pause||'15',feed:'12',thr:'140',raster:'band',ls:'24'},store.get('printer',{}));
+const P=Object.assign({mode:old.mode||'safe',chunk:old.chunk||'20',pause:old.pause||'15',feed:'12',thr:'140',raster:'mem',ls:'24'},store.get('printer',{}));
+if(!P.v2){P.v2=1;P.raster='mem';if(+P.chunk<100){P.chunk='100';P.pause='0';P.mode='safe'}try{localStorage.setItem('etq_printer',JSON.stringify(P))}catch{}}
 let presets=store.get('presets',{});
 let edited=!!store.get('state',null);
 
@@ -434,7 +435,7 @@ async function send(data,prog,o){
   for(let i=0;i<data.length;i+=n){const part=data.slice(i,i+n);
     const w=safe?(chr.writeValueWithResponse?chr.writeValueWithResponse(part):chr.writeValue(part))
       :(chr.properties.writeWithoutResponse&&chr.writeValueWithoutResponse)?chr.writeValueWithoutResponse(part):chr.writeValue(part);
-    await Promise.race([w,sleep(4000).then(()=>{throw new Error('la stampante non risponde (blocco troppo grande?)')})]);
+    await Promise.race([w.catch(e=>{throw /length/i.test(e.message)?new Error('blocco troppo grande per questo telefono, scegli una velocità più bassa'):e}),sleep(4000).then(()=>{throw new Error('la stampante non risponde (blocco troppo grande?)')})]);
     if(ps)await sleep(ps);
     if(prog)prog(Math.min(n,data.length-i));else if(data.length>400)status('Stampa… '+Math.min(100,Math.round((i+n)/data.length*100))+'%',true)}}
 /* se una stampa è stata interrotta a metà, la stampante può essere rimasta in attesa di dati:
@@ -454,40 +455,43 @@ async function sendJob2(segs){
   return true}
 
 /* immagine raster ESC/POS (GS v 0) a bande da 128 righe */
+/* trasforma l'immagine in comandi per la stampante, a pezzi (segmenti) che possono essere fermati */
+function rasterSegs(blk,h,method){
+  const segs=[];
+  if(method==='mem'){
+    /* GS * : l'immagine viene prima caricata tutta nella memoria della stampante e poi stampata
+       in un colpo solo (GS /), così la carta non si ferma a metà. Al massimo 256 righe per volta. */
+    for(let y0=0;y0<h;y0+=256){const rows=Math.min(256,h-y0),Y=Math.ceil(rows/8),a=[0x1d,0x2a,48,Y];
+      for(let x=0;x<384;x++)for(let j=0;j<Y;j++){let v=0;for(let b=0;b<8;b++){const y=y0+j*8+b;if(y<y0+rows&&blk(x,y))v|=0x80>>b}a.push(v)}
+      a.push(0x1d,0x2f,0);segs.push(new Uint8Array(a))}
+  }else if(method==='cont'){
+    for(let y0=0;y0<h;y0+=128){const bh=Math.min(128,h-y0),a=[0x1d,0x76,0x30,0,48,0,bh&255,bh>>8];
+      for(let y=y0;y<y0+bh;y++)for(let bx=0;bx<48;bx++){let v=0;for(let k=0;k<8;k++)if(blk(bx*8+k,y))v|=0x80>>k;a.push(v)}
+      segs.push(new Uint8Array(a))}
+  }else{
+    const ls=Math.max(16,Math.min(24,parseInt(P.ls)||24));segs.push(new Uint8Array([0x1b,0x33,ls]));
+    for(let y0=0;y0<h;y0+=24){const a=[0x1b,0x2a,33,384&255,384>>8];
+      for(let x=0;x<384;x++)for(let k=0;k<3;k++){let v=0;for(let b=0;b<8;b++)if(blk(x,y0+k*8+b))v|=0x80>>b;a.push(v)}
+      a.push(0x0a);segs.push(new Uint8Array(a))}
+    segs.push(new Uint8Array([0x1b,0x32]))}
+  return segs}
 function escpos(){
-  const {im,h}=JOB,d=im.data,BW=48,segs=[];let out=[0x1b,0x40];const cut=()=>{segs.push(new Uint8Array(out));out=[]};
+  const {im,h}=JOB,d=im.data;
   const blk=(x,y)=>y<h&&d[(y*384+x)*4]===0;
-  if(P.raster!=='cont'){
-    /* a strisce da 24 punti (ESC * 33): la stampante riceve tutta la striscia e la stampa in un colpo solo,
-       così non si ferma a metà lettera e non lascia righe bianche */
-    const ls=Math.max(16,Math.min(24,parseInt(P.ls)||24));out.push(0x1b,0x33,ls);
-    for(let y0=0;y0<h;y0+=24){cut();out.push(0x1b,0x2a,33,384&255,384>>8);
-      for(let x=0;x<384;x++)for(let k=0;k<3;k++){let v=0;for(let b=0;b<8;b++)if(blk(x,y0+k*8+b))v|=0x80>>b;out.push(v)}
-      out.push(0x0a)}
-    cut();out.push(0x1b,0x32);
-  }else for(let y0=0;y0<h;y0+=128){cut();const bh=Math.min(128,h-y0);
-    out.push(0x1d,0x76,0x30,0,BW,0,bh&255,bh>>8);
-    for(let y=y0;y<y0+bh;y++)for(let x=0;x<BW;x++){let v=0;for(let k=0;k<8;k++)if(d[(y*384+x*8+k)*4]===0)v|=0x80>>k;out.push(v)}}
-  cut();out=tail();cut();
-  return segs.filter(x=>x.length)}
+  return [new Uint8Array([0x1b,0x40]),...rasterSegs(blk,h,P.raster),new Uint8Array(tail())]}
 function tail(){const out=[0x1b,0x32];let f=Math.round((parseFloat(P.feed)||0)*MM);while(f>0){const s=Math.min(255,f);out.push(0x1b,0x4a,s);f-=s}return out}
 
-const SPEEDS={lenta:[20,15],media:[20,0],veloce:[100,0],massima:[180,0]};
+const SPEEDS={lenta:[20,15],media:[20,0],veloce:[100,0],massima:[150,0]};
 $('p_speed').onchange=e=>{const v=SPEEDS[e.target.value];if(!v)return;P.chunk=String(v[0]);P.pause=String(v[1]);P.mode='safe';store.set('printer',P);syncUI()};
 $('btnSpd').onclick=async()=>{
-  if(printing)return;const segs=[],opt=[];segs.opt=opt;const txt=t=>{const a=[];for(const ch of t)a.push(ch.charCodeAt(0));return a};
-  const add=(a,o)=>{segs.push(new Uint8Array(a));opt.push(o)};
-  add([0x1b,0x40,0x1b,0x61,1,...txt('PROVA VELOCITA E METODO\nScegli il blocco senza righe\n\n')]);
-  for(const [name,v] of Object.entries(SPEEDS)){if(name==='lenta')continue;const o={chunk:v[0],pause:v[1]};
-    for(const m of ['strisce','continua']){
-      add([0x1b,0x32,...txt(name.toUpperCase()+' + '+m.toUpperCase()+'\n')],o);
-      const on=x=>x>=64&&x<320&&(x>>4)%2;
-      if(m==='strisce'){add([0x1b,0x33,24],o);for(let k=0;k<3;k++){const a=[0x1b,0x2a,33,384&255,384>>8];for(let x=0;x<384;x++){const c=on(x)?0xff:0;a.push(c,c,c)}a.push(0x0a);add(a,o)}}
-      else{const H=72,a=[0x1d,0x76,0x30,0,48,0,H,0];for(let y=0;y<H;y++)for(let bx=0;bx<48;bx++){let v=0;for(let k=0;k<8;k++)if(on(bx*8+k))v|=0x80>>k;a.push(v)}add(a,o)}
-      add([0x1b,0x32,0x0a],o)}}
-  add(tail());
+  if(printing)return;const txt=t=>{const a=[];for(const ch of t)a.push(ch.charCodeAt(0));return a};
+  const segs=[new Uint8Array([0x1b,0x40,0x1b,0x61,1,...txt('PROVA METODO\nScegli il blocco senza righe\n\n')])];
+  const on=(x,y)=>x>=64&&x<320&&((x>>4)%2===1||y%24===12);
+  for(const [m,name] of [['mem','IN MEMORIA'],['band','A STRISCE'],['cont','CONTINUA']]){
+    segs.push(new Uint8Array([0x1b,0x32,...txt(name+'\n')]));segs.push(...rasterSegs(on,96,m));segs.push(new Uint8Array([0x1b,0x32,0x0a,0x0a]))}
+  segs.push(new Uint8Array(tail()));
   abort=false;printUI(true);
-  try{if(await sendJob(segs))status('Prova velocità stampata',true);else status('Stampa fermata',true)}catch(e){status('Errore: '+e.message+' (quella velocità non va bene)',!!chr)}
+  try{if(await sendJob(segs))status('Prova stampata',true);else status('Stampa fermata',true)}catch(e){status('Errore: '+e.message,!!chr)}
   printUI(false)};
 $('btnCal').onclick=async()=>{
   if(printing)return;const segs=[];const txt=t=>{const a=[];for(const ch of t)a.push(ch.charCodeAt(0));return a};
