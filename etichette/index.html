@@ -432,9 +432,9 @@ async function send(data,prog,o){
   const n=Math.max(10,Math.min(512,parseInt(o?.chunk??P.chunk)||20)),ps=Math.max(0,parseInt(o?.pause??P.pause)||0);
   const safe=P.mode!=='fast'&&chr.properties.write;
   for(let i=0;i<data.length;i+=n){const part=data.slice(i,i+n);
-    if(safe)await (chr.writeValueWithResponse?chr.writeValueWithResponse(part):chr.writeValue(part));
-    else if(chr.properties.writeWithoutResponse&&chr.writeValueWithoutResponse)await chr.writeValueWithoutResponse(part);
-    else await chr.writeValue(part);
+    const w=safe?(chr.writeValueWithResponse?chr.writeValueWithResponse(part):chr.writeValue(part))
+      :(chr.properties.writeWithoutResponse&&chr.writeValueWithoutResponse)?chr.writeValueWithoutResponse(part):chr.writeValue(part);
+    await Promise.race([w,sleep(4000).then(()=>{throw new Error('la stampante non risponde (blocco troppo grande?)')})]);
     if(ps)await sleep(ps);
     if(prog)prog(Math.min(n,data.length-i));else if(data.length>400)status('Stampa… '+Math.min(100,Math.round((i+n)/data.length*100))+'%',true)}}
 /* se una stampa è stata interrotta a metà, la stampante può essere rimasta in attesa di dati:
@@ -472,16 +472,19 @@ function escpos(){
   return segs.filter(x=>x.length)}
 function tail(){const out=[0x1b,0x32];let f=Math.round((parseFloat(P.feed)||0)*MM);while(f>0){const s=Math.min(255,f);out.push(0x1b,0x4a,s);f-=s}return out}
 
-const SPEEDS={lenta:[20,15],media:[20,0],veloce:[100,0],massima:[200,0]};
+const SPEEDS={lenta:[20,15],media:[20,0],veloce:[100,0],massima:[180,0]};
 $('p_speed').onchange=e=>{const v=SPEEDS[e.target.value];if(!v)return;P.chunk=String(v[0]);P.pause=String(v[1]);P.mode='safe';store.set('printer',P);syncUI()};
 $('btnSpd').onclick=async()=>{
   if(printing)return;const segs=[],opt=[];segs.opt=opt;const txt=t=>{const a=[];for(const ch of t)a.push(ch.charCodeAt(0));return a};
   const add=(a,o)=>{segs.push(new Uint8Array(a));opt.push(o)};
-  add([0x1b,0x40,0x1b,0x61,1,...txt('PROVA VELOCITA\nScegli la piu veloce senza righe\n\n')]);
-  for(const [name,v] of Object.entries(SPEEDS)){const o={chunk:v[0],pause:v[1]};
-    add([0x1b,0x32,...txt(name.toUpperCase()+'\n'),0x1b,0x33,24],o);
-    for(let k=0;k<5;k++){const a=[0x1b,0x2a,33,384&255,384>>8];for(let x=0;x<384;x++){const c=x>=64&&x<320&&(x>>4)%2?0xff:0;a.push(c,c,c)}a.push(0x0a);add(a,o)}
-    add([0x1b,0x32,0x0a],o)}
+  add([0x1b,0x40,0x1b,0x61,1,...txt('PROVA VELOCITA E METODO\nScegli il blocco senza righe\n\n')]);
+  for(const [name,v] of Object.entries(SPEEDS)){if(name==='lenta')continue;const o={chunk:v[0],pause:v[1]};
+    for(const m of ['strisce','continua']){
+      add([0x1b,0x32,...txt(name.toUpperCase()+' + '+m.toUpperCase()+'\n')],o);
+      const on=x=>x>=64&&x<320&&(x>>4)%2;
+      if(m==='strisce'){add([0x1b,0x33,24],o);for(let k=0;k<3;k++){const a=[0x1b,0x2a,33,384&255,384>>8];for(let x=0;x<384;x++){const c=on(x)?0xff:0;a.push(c,c,c)}a.push(0x0a);add(a,o)}}
+      else{const H=72,a=[0x1d,0x76,0x30,0,48,0,H,0];for(let y=0;y<H;y++)for(let bx=0;bx<48;bx++){let v=0;for(let k=0;k<8;k++)if(on(bx*8+k))v|=0x80>>k;a.push(v)}add(a,o)}
+      add([0x1b,0x32,0x0a],o)}}
   add(tail());
   abort=false;printUI(true);
   try{if(await sendJob(segs))status('Prova velocità stampata',true);else status('Stampa fermata',true)}catch(e){status('Errore: '+e.message+' (quella velocità non va bene)',!!chr)}
