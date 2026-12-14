@@ -171,7 +171,7 @@ details.box[open]>summary{margin-bottom:12px}
   <summary>Stampante</summary>
   <div class="g">
     <div><label for="p_mode">Invio</label><select id="p_mode" data-p="mode"><option value="safe">Sicuro (consigliato)</option><option value="fast">Veloce</option></select></div>
-    <div><label for="p_raster">Metodo di stampa</label><select id="p_raster" data-p="raster"><option value="mem">In memoria (consigliato)</option><option value="band">A strisce</option><option value="cont">Immagine continua</option></select></div>
+    <div><label for="p_raster">Metodo di stampa</label><select id="p_raster" data-p="raster"><option value="band">A strisce (consigliato)</option><option value="cont">Immagine continua</option></select></div>
     <div><label for="p_speed">Velocità di invio</label><select id="p_speed"><option value="">Personalizzata</option><option value="lenta">Lenta</option><option value="media">Media</option><option value="veloce">Veloce</option><option value="massima">Massima</option></select></div>
     <button id="btnSpd" type="button">Stampa prova metodo</button>
     <div><label for="p_ls">Passo delle strisce</label><select id="p_ls" data-p="ls"><option value="24">24 (normale)</option><option value="23">23</option><option value="22">22</option><option value="21">21</option><option value="20">20</option></select></div>
@@ -217,8 +217,9 @@ const DEF={mode:'todo',text:'Cavi e caricatori\nScatola 3',firstBig:true,perLine
   border:'solid',bw:3,radius:2,binset:0.5,img:null,imgPos:'top',imgSize:20,imgBright:0};
 const S=Object.assign({},DEF,store.get('state',{}));
 const old=(()=>{try{return JSON.parse(localStorage.getItem('cas_common2')||'{}')}catch{return{}}})();
-const P=Object.assign({mode:old.mode||'safe',chunk:old.chunk||'20',pause:old.pause||'15',feed:'12',thr:'140',raster:'mem',ls:'24'},store.get('printer',{}));
-if(!P.v2){P.v2=1;P.raster='mem';if(+P.chunk<100){P.chunk='100';P.pause='0';P.mode='safe'}try{localStorage.setItem('etq_printer',JSON.stringify(P))}catch{}}
+const P=Object.assign({mode:old.mode||'safe',chunk:old.chunk||'20',pause:old.pause||'15',feed:'12',thr:'140',raster:'band',ls:'24'},store.get('printer',{}));
+if(P.raster==='mem')P.raster='band';
+if(!P.v2){P.v2=1;P.raster='band';if(+P.chunk<100){P.chunk='100';P.pause='0';P.mode='safe'}try{localStorage.setItem('etq_printer',JSON.stringify(P))}catch{}}
 let presets=store.get('presets',{});
 let edited=!!store.get('state',null);
 
@@ -486,8 +487,8 @@ $('p_speed').onchange=e=>{const v=SPEEDS[e.target.value];if(!v)return;P.chunk=St
 $('btnSpd').onclick=async()=>{
   if(printing)return;const txt=t=>{const a=[];for(const ch of t)a.push(ch.charCodeAt(0));return a};
   const segs=[new Uint8Array([0x1b,0x40,0x1b,0x61,1,...txt('PROVA METODO\nScegli il blocco senza righe\n\n')])];
-  const on=(x,y)=>x>=64&&x<320&&((x>>4)%2===1||y%24===12);
-  for(const [m,name] of [['mem','IN MEMORIA'],['band','A STRISCE'],['cont','CONTINUA']]){
+  const on=(x,y)=>x>=64&&x<320&&(x>>4)%2===1;
+  for(const [m,name] of [['band','A STRISCE'],['cont','CONTINUA']]){
     segs.push(new Uint8Array([0x1b,0x32,...txt(name+'\n')]));segs.push(...rasterSegs(on,96,m));segs.push(new Uint8Array([0x1b,0x32,0x0a,0x0a]))}
   segs.push(new Uint8Array(tail()));
   abort=false;printUI(true);
